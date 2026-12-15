@@ -86,13 +86,13 @@ app/src/main/java/com/lyra/player/
 
 ---
 
-## 🚀 Building the App
-
 <div align="center">
   
   <img src="https://github.com/White-Wolf-dv/White-Wolf-dv/blob/main/Gif/72.gif"  width="500" />
   
 </div>
+
+## 🚀 Building the App
 
 ### Requirements
 - **Android Studio** Ladybug or newer
