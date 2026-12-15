@@ -16,6 +16,11 @@
 ---
 
 ## ✨ Highlights & Features
+<div align="center">
+  
+  <img src="https://github.com/White-Wolf-dv/White-Wolf-dv/blob/main/Gif/91.gif"  width="500" />
+  
+</div>
 
 ### 💿 Orbital Vinyl Player
 - **Continuous Vinyl Rotation:** Hardware-accelerated disc spin using Compose `graphicsLayer` (zero frame recomposition overhead).
@@ -82,6 +87,12 @@ app/src/main/java/com/lyra/player/
 ---
 
 ## 🚀 Building the App
+
+<div align="center">
+  
+  <img src="https://github.com/White-Wolf-dv/White-Wolf-dv/blob/main/Gif/72.gif"  width="500" />
+  
+</div>
 
 ### Requirements
 - **Android Studio** Ladybug or newer
