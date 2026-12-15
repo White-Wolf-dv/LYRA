@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- LYRA 3-bar audio mark -->
+    <path
+        android:fillColor="#4D7AFF"
+        android:pathData="M34,46 C34,43.8 35.8,42 38,42 C40.2,42 42,43.8 42,46 L42,66 C42,68.2 40.2,70 38,70 C35.8,70 34,68.2 34,66 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M50,34 C50,31.8 51.8,30 54,30 C56.2,30 58,31.8 58,34 L58,72 C58,74.2 56.2,76 54,76 C51.8,76 50,74.2 50,72 Z" />
+    <path
+        android:fillColor="#3B66FF"
+        android:pathData="M66,52 C66,49.8 67.8,48 70,48 C72.2,48 74,49.8 74,52 L74,66 C74,68.2 72.2,70 70,70 C67.8,70 66,68.2 66,66 Z" />
+</vector>
