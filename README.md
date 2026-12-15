@@ -97,8 +97,8 @@ Push to `main` or trigger it manually from the **Actions** tab to automatically 
 ### Option 2: Local Build
 ```bash
 # Clone the repository
-git clone https://github.com/YOUR_USERNAME/YOUR_REPO_NAME.git
-cd YOUR_REPO_NAME
+git clone https://github.com/White-Wolf-dv/LYRA.git
+cd White-Wolf-dv
 
 # Build Debug APK
 ./gradlew assembleDebug
