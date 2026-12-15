@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🎵 LYRA — Offline Music Player for Android
+# 🎵 LYRA 
 
 **A tactile, high-performance offline music player built with Kotlin, Jetpack Compose, and AndroidX Media3.**  
 *Featuring an Orbital Vinyl Now Playing stage, automatic Landscape 10-Band Studio Equalizer, and zero-bloat local library management.*
