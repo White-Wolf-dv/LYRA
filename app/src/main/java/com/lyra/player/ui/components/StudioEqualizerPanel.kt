@@ -1,43 +1,49 @@
 package com.lyra.player.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.SurroundSound
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,15 +56,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lyra.player.data.model.EqPreset
 import com.lyra.player.data.model.EqualizerState
 import com.lyra.player.playback.LyraAudioEngine
 import com.lyra.player.ui.theme.LyraColors
+import com.lyra.player.ui.theme.LyraMotion
+import com.lyra.player.ui.theme.bounceClick
+import com.lyra.player.ui.theme.directionalMotionBlur
+import com.lyra.player.ui.theme.rememberReducedMotion
+import com.lyra.player.ui.theme.rememberTransitionMotionBlur
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -77,131 +93,165 @@ fun StudioEqualizerPanel(
     modifier: Modifier = Modifier
 ) {
     var activeBandIndex by remember { mutableIntStateOf(-1) }
+    val haptic = LocalHapticFeedback.current
+    val presetBlurY by rememberTransitionMotionBlur(key = eqState.preset, peakBlurPx = 15f, decayMs = 240)
 
-    Column(
-        modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        // Header + Preset Selector Pill Strip
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+    val animatedBands = List(LyraAudioEngine.BAND_COUNT) { idx ->
+        val raw = eqState.bandGainsDb.getOrElse(idx) { 0f }
+        val animated by animateFloatAsState(
+            targetValue = raw,
+            animationSpec = if (activeBandIndex == idx) {
+                tween(durationMillis = 16)
+            } else {
+                spring(
+                    dampingRatio = 0.68f,
+                    stiffness = 260f + idx * 14f
+                )
+            },
+            label = "eqBand_$idx"
+        )
+        animated
+    }
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Column(
+            modifier = modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column {
-                Text(
-                    text = "Equalizer",
-                    color = LyraColors.TextPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "${eqState.preset.displayName} · Studio DSP",
-                    color = LyraColors.TextMuted,
-                    fontSize = 11.sp
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text(
+                        text = "Equalizer",
+                        color = LyraColors.TextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${eqState.preset.displayName} · Studio DSP",
+                        color = LyraColors.TextMuted,
+                        fontSize = 11.sp
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF0F1320))
+                        .border(1.dp, LyraColors.GlassStroke, RoundedCornerShape(14.dp))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    EqPreset.entries.forEach { preset ->
+                        val selected = eqState.preset == preset
+                        val pillBg by animateColorAsState(
+                            targetValue = if (selected) Color(0xFF252E4A) else Color.Transparent,
+                            animationSpec = LyraMotion.smoothTween(220),
+                            label = "presetBg"
+                        )
+                        val pillBorder by animateColorAsState(
+                            targetValue = if (selected) LyraColors.CobaltBright.copy(alpha = 0.55f) else Color.Transparent,
+                            animationSpec = LyraMotion.smoothTween(220),
+                            label = "presetBorder"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .bounceClick(pressedScale = 0.92f) { onSelectPreset(preset) }
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(pillBg)
+                                .border(width = 1.dp, color = pillBorder, shape = RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = preset.displayName,
+                                color = if (selected) Color.White else LyraColors.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
             }
 
-            Row(
+            Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF10131D))
-                    .border(1.dp, LyraColors.GlassStroke, RoundedCornerShape(14.dp))
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF0A0E18))
+                    .border(1.dp, LyraColors.GlassRimBrush, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
-                EqPreset.entries.forEach { preset ->
-                    val selected = eqState.preset == preset
+                BezierEqualizerCanvas(
+                    bandGainsDb = animatedBands,
+                    isPlaying = isPlaying,
+                    activeBandIndex = activeBandIndex,
+                    onActiveBandChanged = { idx ->
+                        if (idx >= 0 && idx != activeBandIndex) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        activeBandIndex = idx
+                    },
+                    onBandGainChanged = onUpdateBand,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .directionalMotionBlur(blurX = 0f, blurY = presetBlurY, edgeTreatment = TileMode.Decal)
+                )
+
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = activeBandIndex in 0 until LyraAudioEngine.BAND_COUNT,
+                    enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.85f),
+                    exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.85f),
+                    modifier = Modifier.align(Alignment.TopEnd)
+                ) {
+                    val safeIdx = activeBandIndex.coerceIn(0, LyraAudioEngine.BAND_COUNT - 1)
+                    val freqLabel = LyraAudioEngine.BAND_LABELS[safeIdx]
+                    val gainVal = eqState.bandGainsDb.getOrElse(safeIdx) { 0f }
+                    val sign = if (gainVal >= 0f) "+" else ""
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) Color(0xFF23293E) else Color.Transparent)
-                            .border(
-                                width = if (selected) 1.dp else 0.dp,
-                                color = if (selected) LyraColors.GlassStrokeBright else Color.Transparent,
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                            .clickable { onSelectPreset(preset) }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .background(Color(0xEE151E36))
+                            .border(1.dp, LyraColors.CobaltBright.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = preset.displayName,
-                            color = if (selected) Color.White else LyraColors.TextSecondary,
+                            text = "$freqLabel · $sign${"%.1f".format(gainVal)} dB",
+                            color = Color.White,
                             fontSize = 11.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
             }
-        }
 
-        // 10-Band Interactive Cubic Bezier Equalizer + Reactive Spectrum Bars
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF0B0E17))
-                .border(1.dp, LyraColors.GlassStroke, RoundedCornerShape(18.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            BezierEqualizerCanvas(
-                bandGainsDb = eqState.bandGainsDb,
-                isPlaying = isPlaying,
-                activeBandIndex = activeBandIndex,
-                onActiveBandChanged = { activeBandIndex = it },
-                onBandGainChanged = onUpdateBand,
-                modifier = Modifier.fillMaxSize()
-            )
-
-            // Floating live dB readout badge when user drags a frequency point
-            if (activeBandIndex in 0 until LyraAudioEngine.BAND_COUNT) {
-                val freqLabel = LyraAudioEngine.BAND_LABELS[activeBandIndex]
-                val gainVal = eqState.bandGainsDb.getOrElse(activeBandIndex) { 0f }
-                val sign = if (gainVal >= 0f) "+" else ""
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xE6151C30))
-                        .border(1.dp, LyraColors.CobaltBright.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "$freqLabel · $sign${"%.1f".format(gainVal)} dB",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(86.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                RotaryToneCard(
+                    label = "Bass",
+                    valueDb = eqState.bassDb,
+                    onValueChange = onUpdateBass,
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+                RotaryToneCard(
+                    label = "Treble",
+                    valueDb = eqState.trebleDb,
+                    onValueChange = onUpdateTreble,
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                )
+                SpatialAudioCard(
+                    enabled = eqState.spatialAudioEnabled,
+                    statusText = eqState.spatialStatusText,
+                    onToggle = onToggleSpatial,
+                    modifier = Modifier.weight(1.18f).fillMaxHeight()
+                )
             }
-        }
-
-        // Bottom 3 Studio Control Cards: Bass Knob | Treble Knob | Spatial Audio
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(86.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            RotaryToneCard(
-                label = "Bass",
-                valueDb = eqState.bassDb,
-                onValueChange = onUpdateBass,
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
-            RotaryToneCard(
-                label = "Treble",
-                valueDb = eqState.trebleDb,
-                onValueChange = onUpdateTreble,
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
-            SpatialAudioCard(
-                enabled = eqState.spatialAudioEnabled,
-                statusText = eqState.spatialStatusText,
-                onToggle = onToggleSpatial,
-                modifier = Modifier.weight(1.18f).fillMaxHeight()
-            )
         }
     }
 }
@@ -215,6 +265,10 @@ private fun BezierEqualizerCanvas(
     onBandGainChanged: (Int, Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val reducedMotion = rememberReducedMotion()
+    val latestOnActiveBandChanged by rememberUpdatedState(onActiveBandChanged)
+    val latestOnBandGainChanged by rememberUpdatedState(onBandGainChanged)
+
     val transition = rememberInfiniteTransition(label = "spectrumPhase")
     val animPhase by transition.animateFloat(
         initialValue = 0f,
@@ -225,7 +279,6 @@ private fun BezierEqualizerCanvas(
 
     Column(modifier = modifier) {
         Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            // Y-axis dB scale
             Column(
                 modifier = Modifier
                     .fillMaxHeight()
@@ -236,13 +289,11 @@ private fun BezierEqualizerCanvas(
                 Text("0", color = LyraColors.TextMuted, fontSize = 9.sp)
                 Text("-12", color = LyraColors.TextMuted, fontSize = 9.sp)
             }
-
-            // Interactive Bezier curve & spectrum canvas
             Canvas(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .pointerInput(bandGainsDb) {
+                    .pointerInput(Unit) {
                         fun updateFromOffset(pos: Offset) {
                             val padX = 12.dp.toPx()
                             val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
@@ -251,16 +302,15 @@ private fun BezierEqualizerCanvas(
                             val bandIdx = (ratioX * (LyraAudioEngine.BAND_COUNT - 1)).roundToInt()
                                 .coerceIn(0, LyraAudioEngine.BAND_COUNT - 1)
                             val gain = (1f - (pos.y / usableH).coerceIn(0f, 1f)) * 24f - 12f
-                            onActiveBandChanged(bandIdx)
-                            onBandGainChanged(bandIdx, gain)
+                            latestOnActiveBandChanged(bandIdx)
+                            latestOnBandGainChanged(bandIdx, gain)
                         }
-
                         detectTapGestures { offset ->
                             updateFromOffset(offset)
-                            onActiveBandChanged(-1)
+                            latestOnActiveBandChanged(-1)
                         }
                     }
-                    .pointerInput(bandGainsDb) {
+                    .pointerInput(Unit) {
                         var draggedBand = -1
                         detectDragGestures(
                             onDragStart = { start ->
@@ -269,23 +319,23 @@ private fun BezierEqualizerCanvas(
                                 val ratioX = ((start.x - padX) / usableW).coerceIn(0f, 1f)
                                 draggedBand = (ratioX * (LyraAudioEngine.BAND_COUNT - 1)).roundToInt()
                                     .coerceIn(0, LyraAudioEngine.BAND_COUNT - 1)
-                                onActiveBandChanged(draggedBand)
+                                latestOnActiveBandChanged(draggedBand)
                             },
                             onDrag = { change, _ ->
                                 if (draggedBand >= 0) {
                                     change.consume()
                                     val usableH = size.height.toFloat().coerceAtLeast(1f)
                                     val gain = (1f - (change.position.y / usableH).coerceIn(0f, 1f)) * 24f - 12f
-                                    onBandGainChanged(draggedBand, gain)
+                                    latestOnBandGainChanged(draggedBand, gain)
                                 }
                             },
                             onDragEnd = {
                                 draggedBand = -1
-                                onActiveBandChanged(-1)
+                                latestOnActiveBandChanged(-1)
                             },
                             onDragCancel = {
                                 draggedBand = -1
-                                onActiveBandChanged(-1)
+                                latestOnActiveBandChanged(-1)
                             }
                         )
                     }
@@ -294,32 +344,12 @@ private fun BezierEqualizerCanvas(
                 val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
                 val h = size.height
                 val midY = h / 2f
-
-                // Horizontal reference grid lines (+12, 0, -12)
                 val dashEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
-                drawLine(
-                    color = Color.White.copy(alpha = 0.06f),
-                    start = Offset(0f, h * 0.08f),
-                    end = Offset(size.width, h * 0.08f),
-                    strokeWidth = 1f,
-                    pathEffect = dashEffect
-                )
-                drawLine(
-                    color = Color.White.copy(alpha = 0.14f),
-                    start = Offset(0f, midY),
-                    end = Offset(size.width, midY),
-                    strokeWidth = 1.2f,
-                    pathEffect = dashEffect
-                )
-                drawLine(
-                    color = Color.White.copy(alpha = 0.06f),
-                    start = Offset(0f, h * 0.92f),
-                    end = Offset(size.width, h * 0.92f),
-                    strokeWidth = 1f,
-                    pathEffect = dashEffect
-                )
 
-                // Background reactive spectrum bars (36 bars shaped by EQ band curve)
+                drawLine(Color.White.copy(alpha = 0.06f), Offset(0f, h * 0.08f), Offset(size.width, h * 0.08f), 1f, pathEffect = dashEffect)
+                drawLine(Color.White.copy(alpha = 0.16f), Offset(0f, midY), Offset(size.width, midY), 1.2f, pathEffect = dashEffect)
+                drawLine(Color.White.copy(alpha = 0.06f), Offset(0f, h * 0.92f), Offset(size.width, h * 0.92f), 1f, pathEffect = dashEffect)
+
                 val barCount = 36
                 val barStep = size.width / barCount
                 val barWidth = (barStep * 0.56f).coerceAtLeast(2.dp.toPx())
@@ -332,8 +362,7 @@ private fun BezierEqualizerCanvas(
                     val interpolatedGain = bandGainsDb.getOrElse(lo) { 0f } * (1f - frac) +
                         bandGainsDb.getOrElse(hi) { 0f } * frac
                     val eqWeight = ((interpolatedGain + 12f) / 24f).coerceIn(0.12f, 1f)
-
-                    val liveMotion = if (isPlaying) {
+                    val liveMotion = if (isPlaying && !reducedMotion) {
                         val wave1 = sin(animPhase * 1.4f + b * 0.52f)
                         val wave2 = cos(animPhase * 2.3f - b * 0.31f)
                         0.55f + 0.45f * abs(wave1 * 0.65f + wave2 * 0.35f)
@@ -344,8 +373,8 @@ private fun BezierEqualizerCanvas(
                     drawRoundRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                LyraColors.CobaltPrimary.copy(alpha = 0.34f),
-                                LyraColors.CobaltDeep.copy(alpha = 0.08f)
+                                LyraColors.CobaltPrimary.copy(alpha = 0.36f),
+                                LyraColors.CobaltDeep.copy(alpha = 0.06f)
                             ),
                             startY = h - barH,
                             endY = h
@@ -356,7 +385,6 @@ private fun BezierEqualizerCanvas(
                     )
                 }
 
-                // Compute 10 EQ control points
                 val points = List(LyraAudioEngine.BAND_COUNT) { idx ->
                     val x = padX + (idx.toFloat() / (LyraAudioEngine.BAND_COUNT - 1)) * usableW
                     val gain = bandGainsDb.getOrElse(idx) { 0f }.coerceIn(-12f, 12f)
@@ -364,7 +392,6 @@ private fun BezierEqualizerCanvas(
                     Offset(x, y)
                 }
 
-                // Smooth Cubic Bezier curve + translucent blue fill underneath
                 val curvePath = Path().apply {
                     moveTo(points.first().x, points.first().y)
                     for (i in 0 until points.lastIndex) {
@@ -386,17 +413,15 @@ private fun BezierEqualizerCanvas(
                     path = fillPath,
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            LyraColors.CobaltPrimary.copy(alpha = 0.28f),
+                            LyraColors.CobaltPrimary.copy(alpha = 0.30f),
                             Color.Transparent
                         )
                     )
                 )
-
-                // Outer glow stroke + crisp core stroke
                 drawPath(
                     path = curvePath,
                     color = LyraColors.CobaltGlow,
-                    style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+                    style = Stroke(width = 6.5.dp.toPx(), cap = StrokeCap.Round)
                 )
                 drawPath(
                     path = curvePath,
@@ -404,13 +429,12 @@ private fun BezierEqualizerCanvas(
                     style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
                 )
 
-                // Frequency nodes
                 points.forEachIndexed { idx, pt ->
                     val isActive = idx == activeBandIndex
                     if (isActive) {
                         drawCircle(
-                            color = LyraColors.CobaltBright.copy(alpha = 0.25f),
-                            radius = 15.dp.toPx(),
+                            color = LyraColors.CobaltBright.copy(alpha = 0.28f),
+                            radius = 16.dp.toPx(),
                             center = pt
                         )
                     }
@@ -428,7 +452,6 @@ private fun BezierEqualizerCanvas(
             }
         }
 
-        // X-axis frequency labels
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -454,15 +477,24 @@ private fun RotaryToneCard(
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
+    val latestValueDb by rememberUpdatedState(valueDb)
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+
     val shape = RoundedCornerShape(16.dp)
+    val animatedDb by animateFloatAsState(
+        targetValue = valueDb,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f),
+        label = "rotary_$label"
+    )
     val rounded = valueDb.roundToInt()
     val formatted = if (rounded > 0) "+$rounded" else "$rounded"
 
     Row(
         modifier = modifier
             .clip(shape)
-            .background(Color(0xFF0E121D))
-            .border(BorderStroke(1.dp, LyraColors.GlassStroke), shape)
+            .background(Color(0xFF0E1320))
+            .border(BorderStroke(1.dp, LyraColors.GlassRimBrush), shape)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -488,20 +520,28 @@ private fun RotaryToneCard(
                 )
             }
         }
-
-        // Interactive Rotary Knob (vertical drag gives ultra-precise mobile control)
         Canvas(
             modifier = Modifier
                 .size(54.dp)
-                .pointerInput(valueDb) {
-                    var current = valueDb
+                .pointerInput(Unit) {
+                    var current = 0f
+                    var lastInt = 0
                     detectDragGestures(
-                        onDragStart = { current = valueDb },
+                        onDragStart = {
+                            current = latestValueDb
+                            lastInt = current.roundToInt()
+                        },
                         onDrag = { change, dragAmount ->
                             change.consume()
-                            // Drag up increases dB, drag down decreases dB
                             current = (current - dragAmount.y * 0.08f).coerceIn(-12f, 12f)
-                            onValueChange(current)
+                            val newInt = current.roundToInt()
+                            if (newInt == 0 && lastInt != 0) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            } else if (newInt != lastInt && newInt % 2 == 0) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            lastInt = newInt
+                            latestOnValueChange(current)
                         }
                     )
                 }
@@ -510,9 +550,8 @@ private fun RotaryToneCard(
             val ringR = size.minDimension * 0.44f
             val knobR = size.minDimension * 0.34f
 
-            // Background arc (270 degrees, gap at bottom)
             drawArc(
-                color = Color.White.copy(alpha = 0.10f),
+                color = Color.White.copy(alpha = 0.11f),
                 startAngle = 135f,
                 sweepAngle = 270f,
                 useCenter = false,
@@ -520,9 +559,7 @@ private fun RotaryToneCard(
                 size = Size(ringR * 2f, ringR * 2f),
                 style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
             )
-
-            // Active cobalt value arc from center (0 dB = 270 deg top)
-            val fraction = ((valueDb + 12f) / 24f).coerceIn(0f, 1f)
+            val fraction = ((animatedDb + 12f) / 24f).coerceIn(0f, 1f)
             val activeSweep = fraction * 270f
             drawArc(
                 color = LyraColors.CobaltBright,
@@ -533,26 +570,23 @@ private fun RotaryToneCard(
                 size = Size(ringR * 2f, ringR * 2f),
                 style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
             )
-
-            // Dark metallic knob cap
+            val gradR = (knobR * 1.4f).coerceAtLeast(1f)
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFF232B42), Color(0xFF101420)),
+                    colors = listOf(Color(0xFF26304A), Color(0xFF101420)),
                     center = Offset(c.x - 4f, c.y - 4f),
-                    radius = knobR * 1.4f
+                    radius = gradR
                 ),
                 radius = knobR,
                 center = c
             )
             drawCircle(
-                color = Color.White.copy(alpha = 0.14f),
+                color = Color.White.copy(alpha = 0.16f),
                 radius = knobR,
                 center = c,
                 style = Stroke(width = 1.dp.toPx())
             )
-
-            // Indicator dot on knob cap
-            val pointerAngleRad = Math.toRadians((135.0 + activeSweep))
+            val pointerAngleRad = Math.toRadians(135.0 + activeSweep)
             val dotR = knobR * 0.62f
             val dotPos = Offset(
                 c.x + (dotR * cos(pointerAngleRad)).toFloat(),
@@ -575,22 +609,24 @@ private fun SpatialAudioCard(
     modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(16.dp)
+    val borderColor by animateColorAsState(
+        targetValue = if (enabled) LyraColors.CobaltBright.copy(alpha = 0.55f) else LyraColors.GlassStroke,
+        animationSpec = LyraMotion.smoothTween(260),
+        label = "spatialBorder"
+    )
+
     Box(
         modifier = modifier
+            .bounceClick(pressedScale = 0.96f) { onToggle(!enabled) }
             .clip(shape)
             .background(
                 if (enabled) {
-                    Brush.linearGradient(listOf(Color(0xFF162040), Color(0xFF0E1322)))
+                    Brush.linearGradient(listOf(Color(0xFF182448), Color(0xFF0E1426)))
                 } else {
-                    Brush.linearGradient(listOf(Color(0xFF0E121D), Color(0xFF0E121D)))
+                    Brush.linearGradient(listOf(Color(0xFF0E1320), Color(0xFF0E1320)))
                 }
             )
-            .border(
-                width = 1.dp,
-                color = if (enabled) LyraColors.CobaltBright.copy(alpha = 0.45f) else LyraColors.GlassStroke,
-                shape = shape
-            )
-            .clickable { onToggle(!enabled) }
+            .border(width = 1.dp, color = borderColor, shape = shape)
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Column(
@@ -606,7 +642,7 @@ private fun SpatialAudioCard(
                     modifier = Modifier
                         .size(28.dp)
                         .clip(CircleShape)
-                        .background(if (enabled) LyraColors.CobaltPrimary.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f)),
+                        .background(if (enabled) LyraColors.CobaltPrimary.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.06f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -628,7 +664,6 @@ private fun SpatialAudioCard(
                     )
                 )
             }
-
             Column {
                 Text(
                     text = "Spatial Audio",

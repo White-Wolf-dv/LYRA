@@ -1,8 +1,8 @@
 <resources>
-    <style name="Theme.LyraOfflinePlayer" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#06070B</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:forceDarkAllowed">false</item>
-    </style>
+<style name="Theme.LyraOfflinePlayer" parent="android:Theme.Material.NoActionBar">
+<item name="android:windowBackground">#06070B</item>
+<item name="android:statusBarColor">@android:color/transparent</item>
+<item name="android:navigationBarColor">@android:color/transparent</item>
+<item name="android:forceDarkAllowed">false</item>
+</style>
 </resources>
