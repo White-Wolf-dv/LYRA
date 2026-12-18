@@ -1,6 +1,5 @@
 package com.lyra.player.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -195,7 +194,7 @@ fun StudioEqualizerPanel(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = activeBandIndex in 0 until LyraAudioEngine.BAND_COUNT,
                     enter = fadeIn(tween(110)) + scaleIn(initialScale = 0.88f),
                     exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.88f),
