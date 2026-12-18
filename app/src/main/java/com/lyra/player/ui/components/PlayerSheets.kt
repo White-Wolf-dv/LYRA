@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,12 +61,15 @@ import com.lyra.player.ui.theme.LyraColors
 fun LyricsModalSheet(
 track: Track,
 lyrics: List<LyricLine>,
-positionMs: Long,
+positionMsProvider: () -> Long,
 onSeekTo: (Long) -> Unit,
 onDismiss: () -> Unit
 ) {
-val activeIdx = remember(lyrics, positionMs) {
-lyrics.indexOfLast { it.timestampMs <= positionMs + 250L }
+val activeIdx by remember(lyrics) {
+derivedStateOf {
+val pos = positionMsProvider()
+lyrics.indexOfLast { it.timestampMs <= pos + 250L }
+}
 }
 val listState = rememberLazyListState()
 LaunchedEffect(activeIdx) {

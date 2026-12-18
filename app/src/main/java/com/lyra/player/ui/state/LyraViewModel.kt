@@ -55,6 +55,7 @@ val playlists: StateFlow<List<UserPlaylist>> = repository.playlists
 val weeklyStats: StateFlow<WeeklyListeningStats> = repository.weeklyStats
 val isScanning: StateFlow<Boolean> = repository.isScanning
 val playback: StateFlow<PlaybackUiState> = playerController.state
+val playbackPositionMs: StateFlow<Long> = playerController.positionMs
 val equalizer: StateFlow<EqualizerState> = audioEngine.state
 val outputDevice: StateFlow<OutputDeviceInfo> = outputMonitor.outputDevice
 private val _selectedTab = MutableStateFlow(MainTab.HOME)

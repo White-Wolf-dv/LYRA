@@ -2,6 +2,7 @@ package com.lyra.player.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -20,10 +21,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -42,9 +42,7 @@ import com.lyra.player.ui.state.LyraViewModel
 import com.lyra.player.ui.state.MainTab
 import com.lyra.player.ui.theme.LyraColors
 import com.lyra.player.ui.theme.LyraMotion
-import com.lyra.player.ui.theme.directionalMotionBlur
 import com.lyra.player.ui.theme.rememberReducedMotion
-import com.lyra.player.ui.theme.rememberTransitionMotionBlur
 
 @Composable
 fun LyraRootApp(viewModel: LyraViewModel) {
@@ -58,6 +56,7 @@ fun LyraRootApp(viewModel: LyraViewModel) {
     val weeklyStats by viewModel.weeklyStats.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
     val playback by viewModel.playback.collectAsStateWithLifecycle()
+    val positionMsState = viewModel.playbackPositionMs.collectAsStateWithLifecycle()
     val eqState by viewModel.equalizer.collectAsStateWithLifecycle()
     val outputDevice by viewModel.outputDevice.collectAsStateWithLifecycle()
     val volumeFraction by viewModel.volumeFraction.collectAsStateWithLifecycle()
@@ -70,6 +69,7 @@ fun LyraRootApp(viewModel: LyraViewModel) {
     val trackForOptions by viewModel.trackForOptions.collectAsStateWithLifecycle()
     val dailyMix by viewModel.dailyMix.collectAsStateWithLifecycle()
     val homeFilteredTracks by viewModel.homeFilteredTracks.collectAsStateWithLifecycle()
+
     val reducedMotion = rememberReducedMotion()
 
     BackHandler(enabled = isNowPlayingOpen || activeCollection != null) {
@@ -79,37 +79,18 @@ fun LyraRootApp(viewModel: LyraViewModel) {
         }
     }
 
-    val bgScale by animateFloatAsState(
-        targetValue = if (isNowPlayingOpen && !reducedMotion) 0.93f else 1f,
+    val bgScaleState = animateFloatAsState(
+        targetValue = if (isNowPlayingOpen && !reducedMotion) 0.94f else 1f,
         animationSpec = LyraMotion.gentleSpring(),
         label = "bgDepthScale"
     )
-    val bgAlpha by animateFloatAsState(
-        targetValue = if (isNowPlayingOpen) 0.52f else 1f,
-        animationSpec = LyraMotion.smoothTween(280),
+    val bgAlphaState = animateFloatAsState(
+        targetValue = if (isNowPlayingOpen) 0.45f else 1f,
+        animationSpec = LyraMotion.smoothTween(260),
         label = "bgDepthAlpha"
     )
-    val bgDepthBlur by animateFloatAsState(
-        targetValue = if (isNowPlayingOpen && !reducedMotion) 18f else 0f,
-        animationSpec = LyraMotion.smoothTween(300),
-        label = "bgDepthBlur"
-    )
-
-    val navBlurX by rememberTransitionMotionBlur(
-        key = (activeCollection?.id ?: "none") + "_" + selectedTab.name,
-        peakBlurPx = 20f,
-        decayMs = 260
-    )
-    val nowPlayingBlurY by rememberTransitionMotionBlur(
-        key = isNowPlayingOpen,
-        peakBlurPx = 28f,
-        decayMs = 290
-    )
-    val miniPlayerBlurY by rememberTransitionMotionBlur(
-        key = (playback.currentTrack != null && !isNowPlayingOpen),
-        peakBlurPx = 16f,
-        decayMs = 220
-    )
+    val bgCornerShape = remember { RoundedCornerShape(24.dp) }
+    val positionProvider: () -> Long = remember(positionMsState) { { positionMsState.value } }
 
     Box(
         modifier = Modifier
@@ -119,13 +100,14 @@ fun LyraRootApp(viewModel: LyraViewModel) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .directionalMotionBlur(blurX = bgDepthBlur, blurY = bgDepthBlur, edgeTreatment = TileMode.Clamp)
                 .graphicsLayer {
-                    scaleX = bgScale
-                    scaleY = bgScale
-                    alpha = bgAlpha
+                    val s = bgScaleState.value
+                    scaleX = s
+                    scaleY = s
+                    alpha = bgAlphaState.value
+                    clip = s < 0.998f
+                    shape = bgCornerShape
                 }
-                .clip(RoundedCornerShape(if (isNowPlayingOpen) 24.dp else 0.dp))
         ) {
             AnimatedContent(
                 targetState = activeCollection to selectedTab,
@@ -134,20 +116,19 @@ fun LyraRootApp(viewModel: LyraViewModel) {
                     val closingDetail = targetState.first == null && initialState.first != null
                     when {
                         openingDetail -> {
-                            (slideInHorizontally(LyraMotion.smoothTween(300)) { it / 4 } + fadeIn(tween(240))) togetherWith
-                                (scaleOut(targetScale = 0.96f, animationSpec = tween(260)) + fadeOut(tween(180)))
+                            (slideInHorizontally(LyraMotion.smoothTween(280)) { it / 5 } + fadeIn(tween(220))) togetherWith
+                                (scaleOut(targetScale = 0.96f, animationSpec = tween(240)) + fadeOut(tween(170)))
                         }
                         closingDetail -> {
-                            (scaleIn(initialScale = 0.96f, animationSpec = tween(260)) + fadeIn(tween(220))) togetherWith
-                                (slideOutHorizontally(LyraMotion.smoothTween(260)) { it / 4 } + fadeOut(tween(180)))
+                            (scaleIn(initialScale = 0.96f, animationSpec = tween(240)) + fadeIn(tween(200))) togetherWith
+                                (slideOutHorizontally(LyraMotion.smoothTween(240)) { it / 5 } + fadeOut(tween(170)))
                         }
                         else -> {
-                            (fadeIn(tween(220)) + scaleIn(initialScale = 0.985f, animationSpec = tween(220))) togetherWith
-                                fadeOut(tween(150))
+                            (fadeIn(tween(200)) + scaleIn(initialScale = 0.985f, animationSpec = tween(200))) togetherWith
+                                fadeOut(tween(140))
                         }
                     }
                 },
-                modifier = Modifier.directionalMotionBlur(blurX = navBlurX, blurY = 0f, edgeTreatment = TileMode.Clamp),
                 label = "mainContentTransition"
             ) { (openCollection, tab) ->
                 if (openCollection != null) {
@@ -237,20 +218,17 @@ fun LyraRootApp(viewModel: LyraViewModel) {
 
             Column(modifier = Modifier.align(Alignment.BottomCenter)) {
                 val activeTrack = playback.currentTrack
-                androidx.compose.animation.AnimatedVisibility(
+                AnimatedVisibility(
                     visible = activeTrack != null && !isNowPlayingOpen,
-                    enter = slideInVertically(LyraMotion.SheetOffsetSpring) { it } + fadeIn(tween(220)),
-                    exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(180)),
-                    modifier = Modifier.directionalMotionBlur(blurX = 0f, blurY = miniPlayerBlurY, edgeTreatment = TileMode.Decal)
+                    enter = slideInVertically(LyraMotion.SheetOffsetSpring) { it } + fadeIn(tween(200)),
+                    exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(160))
                 ) {
                     if (activeTrack != null) {
-                        val frac = if (playback.durationMs > 0L) {
-                            (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
-                        } else 0f
                         FloatingMiniPlayer(
                             track = activeTrack,
                             isPlaying = playback.isPlaying,
-                            progressFraction = frac,
+                            durationMs = playback.durationMs,
+                            positionMsProvider = positionProvider,
                             ambientColor = playback.ambientColor,
                             onOpenPlayer = viewModel::openNowPlaying,
                             onTogglePlay = viewModel::togglePlayPause,
@@ -265,15 +243,15 @@ fun LyraRootApp(viewModel: LyraViewModel) {
             }
         }
 
-        androidx.compose.animation.AnimatedVisibility(
+        AnimatedVisibility(
             visible = isNowPlayingOpen && playback.currentTrack != null,
-            enter = slideInVertically(animationSpec = LyraMotion.SheetOffsetSpring, initialOffsetY = { it }) + fadeIn(tween(240)),
-            exit = slideOutVertically(animationSpec = LyraMotion.smoothTween(260), targetOffsetY = { it }) + fadeOut(tween(200)),
-            modifier = Modifier.directionalMotionBlur(blurX = 0f, blurY = nowPlayingBlurY, edgeTreatment = TileMode.Clamp)
+            enter = slideInVertically(animationSpec = LyraMotion.SheetOffsetSpring, initialOffsetY = { it }) + fadeIn(tween(220)),
+            exit = slideOutVertically(animationSpec = LyraMotion.smoothTween(250), targetOffsetY = { it }) + fadeOut(tween(180))
         ) {
             val currentId = playback.currentTrack?.id
             NowPlayingScreen(
                 playback = playback,
+                positionMsProvider = positionProvider,
                 eqState = eqState,
                 isFavorite = currentId != null && currentId in favoriteIds,
                 volumeFraction = volumeFraction,

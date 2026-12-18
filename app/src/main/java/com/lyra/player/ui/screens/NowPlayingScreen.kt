@@ -7,7 +7,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -65,8 +64,8 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,7 +77,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
@@ -103,18 +102,16 @@ import com.lyra.player.ui.components.StudioEqualizerPanel
 import com.lyra.player.ui.theme.LyraColors
 import com.lyra.player.ui.theme.LyraMotion
 import com.lyra.player.ui.theme.bounceClick
-import com.lyra.player.ui.theme.directionalMotionBlur
 import com.lyra.player.ui.theme.rememberReducedMotion
-import com.lyra.player.ui.theme.rememberTransitionMotionBlur
 import kotlinx.coroutines.launch
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
 fun NowPlayingScreen(
     playback: PlaybackUiState,
+    positionMsProvider: () -> Long,
     eqState: EqualizerState,
     isFavorite: Boolean,
     volumeFraction: Float,
@@ -151,28 +148,23 @@ fun NowPlayingScreen(
         label = "ambientGlow"
     )
 
-    val ambientTransition = rememberInfiniteTransition(label = "ambientDrift")
-    val drift by ambientTransition.animateFloat(
-        initialValue = -0.06f,
-        targetValue = 0.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(5500, easing = FastOutSlowInEasing),
-            repeatMode = AnimRepeatMode.Reverse
-        ),
-        label = "drift"
-    )
-    val activeDrift = if (playback.isPlaying && !reducedMotion) drift else 0f
+    val driftState = if (playback.isPlaying && !reducedMotion) {
+        val ambientTransition = rememberInfiniteTransition(label = "ambientDrift")
+        ambientTransition.animateFloat(
+            initialValue = -0.06f,
+            targetValue = 0.06f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(5500, easing = FastOutSlowInEasing),
+                repeatMode = AnimRepeatMode.Reverse
+            ),
+            label = "drift"
+        )
+    } else {
+        null
+    }
 
     val dragOffsetY = remember { Animatable(0f) }
-    var dragSpeedY by remember { mutableFloatStateOf(0f) }
-    val dragMotionBlurY by animateFloatAsState(
-        targetValue = if (reducedMotion) 0f else (dragSpeedY * 0.45f + abs(dragOffsetY.velocity) * 0.009f).coerceIn(0f, 26f),
-        animationSpec = tween(70),
-        label = "dragMotionBlur"
-    )
-
-    val trackBlur by rememberTransitionMotionBlur(key = track.id, peakBlurPx = 18f, decayMs = 240)
-    val stageSwitchBlur by rememberTransitionMotionBlur(key = manualEqInPortrait, peakBlurPx = 22f, decayMs = 260)
+    val dismissShape = remember { RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) }
 
     val favScale = remember { Animatable(1f) }
     val favBurst = remember { Animatable(0f) }
@@ -198,27 +190,23 @@ fun NowPlayingScreen(
     var showLyricsSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
 
-    val progressFraction = if (playback.durationMs > 0L) {
-        (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
-
-    val dismissCornerRadius = (dragOffsetY.value / 14f).coerceIn(0f, 32f).dp
-
     if (isLandscape) {
         Row(
             modifier = modifier
                 .fillMaxSize()
                 .background(LyraColors.Obsidian)
                 .drawBehind {
+                    val activeDrift = driftState?.value ?: 0f
                     val r = (size.maxDimension * 0.58f).coerceAtLeast(1f)
+                    val c = Offset(size.width * (0.14f + activeDrift * 0.5f), size.height * 0.35f)
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(animatedAmbient.copy(alpha = 0.28f), Color.Transparent),
-                            center = Offset(size.width * (0.14f + activeDrift * 0.5f), size.height * 0.35f),
+                            center = c,
                             radius = r
                         ),
                         radius = r,
-                        center = Offset(size.width * (0.14f + activeDrift * 0.5f), size.height * 0.35f)
+                        center = c
                     )
                 }
                 .statusBarsPadding()
@@ -258,10 +246,9 @@ fun NowPlayingScreen(
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
+
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .directionalMotionBlur(blurX = trackBlur, blurY = 0f, edgeTreatment = TileMode.Decal),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     AlbumArtImage(
@@ -292,25 +279,13 @@ fun NowPlayingScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Slider(
-                        value = progressFraction,
-                        onValueChange = { frac -> onSeekTo((frac * playback.durationMs).toLong()) },
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = LyraColors.CobaltBright,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.14f)
-                        ),
-                        modifier = Modifier.height(22.dp)
+                    LandscapeSeekBar(
+                        durationMs = playback.durationMs,
+                        positionMsProvider = positionMsProvider,
+                        onSeekTo = onSeekTo
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(formatDuration(playback.positionMs), color = LyraColors.TextMuted, fontSize = 10.sp)
-                        val rem = (playback.durationMs - playback.positionMs).coerceAtLeast(0L)
-                        Text("-${formatDuration(rem)}", color = LyraColors.TextMuted, fontSize = 10.sp)
-                    }
                     Spacer(Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -342,6 +317,7 @@ fun NowPlayingScreen(
                     }
                 }
             }
+
             StudioEqualizerPanel(
                 eqState = eqState,
                 isPlaying = playback.isPlaying,
@@ -359,15 +335,19 @@ fun NowPlayingScreen(
         Column(
             modifier = modifier
                 .fillMaxSize()
-                .directionalMotionBlur(blurX = 0f, blurY = dragMotionBlurY, edgeTreatment = TileMode.Clamp)
                 .graphicsLayer {
-                    translationY = dragOffsetY.value.coerceAtLeast(0f)
+                    val y = dragOffsetY.value.coerceAtLeast(0f)
+                    translationY = y
+                    clip = y > 0.5f
+                    shape = dismissShape
                 }
-                .clip(RoundedCornerShape(topStart = dismissCornerRadius, topEnd = dismissCornerRadius))
                 .background(LyraColors.Obsidian)
                 .drawBehind {
+                    val activeDrift = driftState?.value ?: 0f
                     val primaryR = (size.maxDimension * 0.64f).coerceAtLeast(1f)
                     val secondaryR = (size.maxDimension * 0.44f).coerceAtLeast(1f)
+                    val c1 = Offset(size.width * (0.5f + activeDrift), size.height * 0.27f)
+                    val c2 = Offset(size.width * (0.78f - activeDrift), size.height * 0.46f)
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
@@ -375,11 +355,11 @@ fun NowPlayingScreen(
                                 animatedAmbient.copy(alpha = 0.22f),
                                 Color.Transparent
                             ),
-                            center = Offset(size.width * (0.5f + activeDrift), size.height * 0.27f),
+                            center = c1,
                             radius = primaryR
                         ),
                         radius = primaryR,
-                        center = Offset(size.width * (0.5f + activeDrift), size.height * 0.27f)
+                        center = c1
                     )
                     drawCircle(
                         brush = Brush.radialGradient(
@@ -387,30 +367,31 @@ fun NowPlayingScreen(
                                 LyraColors.AuroraViolet.copy(alpha = 0.16f),
                                 Color.Transparent
                             ),
-                            center = Offset(size.width * (0.78f - activeDrift), size.height * 0.46f),
+                            center = c2,
                             radius = secondaryR
                         ),
                         radius = secondaryR,
-                        center = Offset(size.width * (0.78f - activeDrift), size.height * 0.46f)
+                        center = c2
                     )
                 }
                 .draggable(
                     orientation = Orientation.Vertical,
                     state = rememberDraggableState { delta ->
-                        dragSpeedY = abs(delta)
                         scope.launch {
                             val next = (dragOffsetY.value + delta).coerceAtLeast(0f)
                             dragOffsetY.snapTo(next)
                         }
                     },
                     onDragStopped = { velocity ->
-                        dragSpeedY = 0f
                         scope.launch {
-                            if (dragOffsetY.value > 240f || velocity > 1100f) {
+                            if (dragOffsetY.value > 220f || velocity > 950f) {
                                 onCollapse()
-                                dragOffsetY.snapTo(0f)
                             } else {
-                                dragOffsetY.animateTo(0f, animationSpec = LyraMotion.expressiveSpring())
+                                dragOffsetY.animateTo(
+                                    targetValue = 0f,
+                                    initialVelocity = velocity,
+                                    animationSpec = LyraMotion.expressiveSpring()
+                                )
                             }
                         }
                     }
@@ -505,14 +486,9 @@ fun NowPlayingScreen(
             AnimatedContent(
                 targetState = manualEqInPortrait,
                 transitionSpec = {
-                    (fadeIn(tween(280)) + scaleIn(initialScale = 0.90f, animationSpec = LyraMotion.gentleSpring())) togetherWith
-                        (fadeOut(tween(200)) + scaleOut(targetScale = 0.90f))
+                    (fadeIn(tween(240)) + scaleIn(initialScale = 0.92f, animationSpec = LyraMotion.gentleSpring())) togetherWith
+                        (fadeOut(tween(180)) + scaleOut(targetScale = 0.92f))
                 },
-                modifier = Modifier.directionalMotionBlur(
-                    blurX = stageSwitchBlur,
-                    blurY = stageSwitchBlur * 0.55f,
-                    edgeTreatment = TileMode.Decal
-                ),
                 label = "stageEqSwitch"
             ) { showEq ->
                 if (showEq) {
@@ -536,7 +512,10 @@ fun NowPlayingScreen(
                         previous2Track = playback.previous2Track,
                         next2Track = playback.next2Track,
                         isPlaying = playback.isPlaying,
-                        progressFraction = progressFraction,
+                        progressProvider = {
+                            val dur = playback.durationMs
+                            if (dur > 0L) (positionMsProvider().toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
+                        },
                         ambientColor = animatedAmbient,
                         eqBandGainsDb = eqState.bandGainsDb,
                         bassDb = eqState.bassDb,
@@ -559,12 +538,10 @@ fun NowPlayingScreen(
                 AnimatedContent(
                     targetState = track,
                     transitionSpec = {
-                        (slideInVertically { it / 3 } + fadeIn(tween(260))) togetherWith
-                            (slideOutVertically { -it / 3 } + fadeOut(tween(180)))
+                        (slideInVertically(LyraMotion.smoothTween(240)) { it / 3 } + fadeIn(tween(220))) togetherWith
+                            (slideOutVertically(tween(160)) { -it / 3 } + fadeOut(tween(160)))
                     },
-                    modifier = Modifier
-                        .weight(1f)
-                        .directionalMotionBlur(blurX = trackBlur, blurY = trackBlur * 0.35f, edgeTreatment = TileMode.Decal),
+                    modifier = Modifier.weight(1f),
                     label = "trackTitleTransition"
                 ) { t ->
                     Column {
@@ -606,7 +583,7 @@ fun NowPlayingScreen(
                                 color = LyraColors.CobaltBright.copy(alpha = ringAlpha),
                                 radius = burstR,
                                 center = c,
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = (2.2f * (1f - b)).coerceAtLeast(0.5f).dp.toPx())
+                                style = Stroke(width = (2.2f * (1f - b)).coerceAtLeast(0.5f).dp.toPx())
                             )
                             val dots = 10
                             for (i in 0 until dots) {
@@ -660,11 +637,10 @@ fun NowPlayingScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = formatDuration(playback.positionMs),
-                    color = LyraColors.TextSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
+                PlaybackTimeText(
+                    durationMs = playback.durationMs,
+                    positionMsProvider = positionMsProvider,
+                    isRemaining = false
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
@@ -710,12 +686,10 @@ fun NowPlayingScreen(
                         )
                     }
                 }
-                val remaining = (playback.durationMs - playback.positionMs).coerceAtLeast(0L)
-                Text(
-                    text = "-${formatDuration(remaining)}",
-                    color = LyraColors.TextSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
+                PlaybackTimeText(
+                    durationMs = playback.durationMs,
+                    positionMsProvider = positionMsProvider,
+                    isRemaining = true
                 )
             }
 
@@ -875,7 +849,7 @@ fun NowPlayingScreen(
         LyricsModalSheet(
             track = track,
             lyrics = playback.lyrics,
-            positionMs = playback.positionMs,
+            positionMsProvider = positionMsProvider,
             onSeekTo = onSeekTo,
             onDismiss = { showLyricsSheet = false }
         )
@@ -889,5 +863,55 @@ fun NowPlayingScreen(
             onRemove = onRemoveQueueIndex,
             onDismiss = { showQueueSheet = false }
         )
+    }
+}
+
+@Composable
+private fun PlaybackTimeText(
+    durationMs: Long,
+    positionMsProvider: () -> Long,
+    isRemaining: Boolean
+) {
+    val displaySec by remember(durationMs, isRemaining) {
+        derivedStateOf {
+            val pos = positionMsProvider().coerceAtLeast(0L)
+            if (isRemaining) ((durationMs - pos).coerceAtLeast(0L)) / 1000L else pos / 1000L
+        }
+    }
+    Text(
+        text = if (isRemaining) "-${formatDuration(displaySec * 1000L)}" else formatDuration(displaySec * 1000L),
+        color = LyraColors.TextSecondary,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium
+    )
+}
+
+@Composable
+private fun LandscapeSeekBar(
+    durationMs: Long,
+    positionMsProvider: () -> Long,
+    onSeekTo: (Long) -> Unit
+) {
+    val pos = positionMsProvider().coerceAtLeast(0L)
+    val progressFraction = if (durationMs > 0L) {
+        (pos.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    Slider(
+        value = progressFraction,
+        onValueChange = { frac -> onSeekTo((frac * durationMs).toLong()) },
+        colors = SliderDefaults.colors(
+            thumbColor = Color.White,
+            activeTrackColor = LyraColors.CobaltBright,
+            inactiveTrackColor = Color.White.copy(alpha = 0.14f)
+        ),
+        modifier = Modifier.height(22.dp)
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(formatDuration(pos), color = LyraColors.TextMuted, fontSize = 10.sp)
+        val rem = (durationMs - pos).coerceAtLeast(0L)
+        Text("-${formatDuration(rem)}", color = LyraColors.TextMuted, fontSize = 10.sp)
     }
 }
